@@ -83,10 +83,10 @@ pub fn main(init: std.process.Init) !void {
     _ = iter.next(); // program name
 
     var out_buf: [4096]u8 = undefined;
-    var out_w = std.Io.File.stdout().writer(init.io, &out_buf);
+    var out_w = std.Io.File.stdout().writerStreaming(init.io, &out_buf);
     const out = &out_w.interface;
     var err_buf: [512]u8 = undefined;
-    var err_w = std.Io.File.stderr().writer(init.io, &err_buf);
+    var err_w = std.Io.File.stderr().writerStreaming(init.io, &err_buf);
     const err = &err_w.interface;
 
     var code: u8 = 0;
