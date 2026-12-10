@@ -19,11 +19,17 @@ Requires Zig 0.16.
 
 ```
 zig build
-zig build test          # 5/5
+zig build test          # 6/6
 
 ./zig-out/bin/formal-counterex list-refuted
 ./zig-out/bin/formal-counterex check es_is_coherent      # CONFIRMED
 ./zig-out/bin/formal-counterex check cvar_is_coherent    # REFUTED
+```
+
+Verdicts are printed to stdout. `check` exits 0 for CONFIRMED, 1 for REFUTED,
+2 for UNKNOWN/PENDING, and 64 for usage errors, so scripts can branch on it.
+
+```
 ```
 
 ## The seven refutations

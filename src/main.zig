@@ -39,51 +39,77 @@ pub fn isConfirmed(name: []const u8) bool {
     return std.mem.indexOf(u8, manifest_json, needle) != null;
 }
 
-fn printRefuted() void {
-    std.debug.print("\n=== Formally Refuted Claims ({d}) ===\n\n", .{refutations.len});
-    for (refutations, 1..) |r, i| {
-        std.debug.print("{d}. {s}\n   {s}\n\n", .{ i, r.claim, r.reason });
-    }
-    std.debug.print("Source: Lean 4 / Mathlib (2026-06-27 through 2026-07-01)\n\n", .{});
+pub const Verdict = enum(u8) {
+    confirmed = 0,
+    refuted = 1,
+    unknown = 2,
+};
+
+/// The verdict for a claim name. Refutation wins if a name were ever in both lists.
+pub fn verdict(name: []const u8) Verdict {
+    if (isRefuted(name) != null) return .refuted;
+    if (isConfirmed(name)) return .confirmed;
+    return .unknown;
 }
 
-fn checkClaim(name: []const u8) void {
-    if (isRefuted(name)) |reason| {
-        std.debug.print("REFUTED: {s}\n{s}\n", .{ name, reason });
-        return;
+fn printRefuted(out: *std.Io.Writer) !void {
+    try out.print("\n=== Formally Refuted Claims ({d}) ===\n\n", .{refutations.len});
+    for (refutations, 1..) |r, i| {
+        try out.print("{d}. {s}\n   {s}\n\n", .{ i, r.claim, r.reason });
     }
-    if (isConfirmed(name)) {
-        std.debug.print("CONFIRMED: {s}\n  Formally proved in Lean 4 / Mathlib.\n", .{name});
-        return;
-    }
-    std.debug.print("UNKNOWN/PENDING: {s}\n  Not confirmed in proof_manifest.json.\n", .{name});
+    try out.print("Source: Lean 4 / Mathlib (2026-06-27 through 2026-07-01)\n\n", .{});
 }
+
+fn checkClaim(out: *std.Io.Writer, name: []const u8) !Verdict {
+    const v = verdict(name);
+    switch (v) {
+        .refuted => try out.print("REFUTED: {s}\n{s}\n", .{ name, isRefuted(name).? }),
+        .confirmed => try out.print("CONFIRMED: {s}\n  Formally proved in Lean 4 / Mathlib.\n", .{name}),
+        .unknown => try out.print("UNKNOWN/PENDING: {s}\n  Not confirmed in proof_manifest.json.\n", .{name}),
+    }
+    return v;
+}
+
+const usage =
+    "formal-counterex — formally verified refutation database\n\n" ++
+    "Commands:\n" ++
+    "  list-refuted         Show all 7 formally refuted claims\n" ++
+    "  check <claim>        Check claim status in manifest\n\n" ++
+    "Verdicts go to stdout. `check` exits 0 CONFIRMED, 1 REFUTED, 2 UNKNOWN; usage errors exit 64.\n";
 
 pub fn main(init: std.process.Init) !void {
     var iter = try std.process.Args.Iterator.initAllocator(init.minimal.args, init.gpa);
     defer iter.deinit();
     _ = iter.next(); // program name
 
-    const cmd = iter.next() orelse {
-        std.debug.print(
-            "formal-counterex — formally verified refutation database\n\n" ++
-            "Commands:\n" ++
-            "  list-refuted         Show all 7 formally refuted claims\n" ++
-            "  check <claim>        Check claim status in manifest\n", .{});
-        return;
-    };
+    var out_buf: [4096]u8 = undefined;
+    var out_w = std.Io.File.stdout().writerStreaming(init.io, &out_buf);
+    const out = &out_w.interface;
+    var err_buf: [512]u8 = undefined;
+    var err_w = std.Io.File.stderr().writerStreaming(init.io, &err_buf);
+    const err = &err_w.interface;
 
-    if (std.mem.eql(u8, cmd, "list-refuted")) {
-        printRefuted();
-    } else if (std.mem.eql(u8, cmd, "check")) {
-        if (iter.next()) |claim| {
-            checkClaim(claim);
+    var code: u8 = 0;
+    if (iter.next()) |cmd| {
+        if (std.mem.eql(u8, cmd, "list-refuted")) {
+            try printRefuted(out);
+        } else if (std.mem.eql(u8, cmd, "check")) {
+            if (iter.next()) |claim| {
+                code = @intFromEnum(try checkClaim(out, claim));
+            } else {
+                try err.writeAll("Usage: check <claim>\n");
+                code = 64;
+            }
         } else {
-            std.debug.print("Usage: check <claim>\n", .{});
+            try err.print("Unknown command: {s}\n\n{s}", .{ cmd, usage });
+            code = 64;
         }
     } else {
-        std.debug.print("Unknown command: {s}\n", .{cmd});
+        try out.writeAll(usage);
     }
+    try out.flush();
+    try err.flush();
+    if (code != 0) std.process.exit(code);
 }
 
 test "refutations count is 7" {
@@ -114,4 +140,11 @@ test "all 7 claims are in the refutation list" {
     for (expected) |name| {
         try std.testing.expect(isRefuted(name) != null);
     }
+}
+
+test "verdict: confirmed, refuted and unknown are distinct exit codes" {
+    try std.testing.expectEqual(Verdict.confirmed, verdict("es_is_coherent"));
+    try std.testing.expectEqual(Verdict.refuted, verdict("cvar_is_coherent"));
+    try std.testing.expectEqual(Verdict.unknown, verdict("not_a_claim"));
+    try std.testing.expect(@intFromEnum(Verdict.confirmed) == 0);
 }
