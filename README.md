@@ -52,7 +52,7 @@ VCG strategy-proofness, …). `check <claim>` reports `CONFIRMED`, `REFUTED`, or
 ## Data
 
 The claim database is published as a Hugging Face dataset:
-**formal-refutations** (dataset)
+[**SMC17/formal-refutations**](https://huggingface.co/datasets/SMC17/formal-refutations)
 (7 refutations + 40 confirmations, JSONL). Provenance: Lean 4 / Mathlib.
 
 ## License
